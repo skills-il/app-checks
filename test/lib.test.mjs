@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   API_BASE, PayloadError, parsePayload, buildReport, cleanCheck, validatorStatus, auditStatus,
-  secretsStatus, lifecycleScripts, isDemoUrl, demoStatus, assetUrl, isSlug,
+  secretsStatus, lifecycleScripts, isDemoUrl, demoStatus, assetUrl, isSlug, wantsDemoCheck,
 } from '../scripts/lib.mjs';
 
 const good = {
@@ -124,4 +124,15 @@ test('the validate result is used only when its hash matches the one the validat
   assert.equal(hashMatches(h, 'b'.repeat(64)), false);
   assert.equal(hashMatches('', ''), false);
   assert.equal(hashMatches(undefined, undefined), false);
+});
+
+test('wantsDemoCheck: a Paused App is still checked, since its page still shows the demo (T163)', () => {
+  const a = { slug: 'tip-splitter', demo_state: 'live', paused: false, demo_url: 'https://tip-splitter.vercel.app/' };
+  assert.equal(wantsDemoCheck(a, null), true);
+  assert.equal(wantsDemoCheck({ ...a, paused: true }, null), true);
+  assert.equal(wantsDemoCheck({ ...a, demo_state: 'screenshot' }, null), false);
+  assert.equal(wantsDemoCheck({ ...a, demo_url: 'https://evil.example/' }, null), false);
+  assert.equal(wantsDemoCheck({ ...a, slug: '../x' }, null), false);
+  assert.equal(wantsDemoCheck(a, 'other-app'), false);
+  assert.equal(wantsDemoCheck(a, 'tip-splitter'), true);
 });

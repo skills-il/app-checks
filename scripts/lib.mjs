@@ -184,3 +184,12 @@ export function cleanDemoResults(raw) {
 export function hashMatches(expectedHex, actualHex) {
   return typeof expectedHex === 'string' && /^[0-9a-f]{64}$/.test(expectedHex) && expectedHex === actualHex;
 }
+
+/**
+ * Whether the weekly run loads this App's demo (FR-009). A Paused App is checked too: its page
+ * stays public and still offers the demo, so a broken one must still fall back to the screenshot
+ * (T163 in the monorepo spec). `only` limits a manual run to one slug.
+ */
+export function wantsDemoCheck(app, only) {
+  return Boolean(app) && isSlug(app.slug) && app.demo_state === 'live' && isDemoUrl(app.demo_url) && (!only || app.slug === only);
+}

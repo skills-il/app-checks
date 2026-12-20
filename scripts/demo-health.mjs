@@ -1,11 +1,11 @@
-// Weekly Live demo health (FR-009). For every published, not-Paused App whose demo is live: load
+// Weekly Live demo health (FR-009). For every published App whose demo is live, Paused or not: load
 // the demo once in a fresh browser context at 1440x900, compare it with the approval screenshot,
 // and write the results to out/demo-results.json. This job loads untrusted pages, so it has no
 // permissions and mints no token; demo-health-report.mjs posts the results from a separate job.
 // Usage: node scripts/demo-health.mjs <dev|prod> [slug]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { API_BASE, assetUrl, demoStatus, isDemoUrl, isSlug, targetFrom } from './lib.mjs';
+import { API_BASE, assetUrl, demoStatus, isSlug, targetFrom, wantsDemoCheck } from './lib.mjs';
 import { getJson } from './io.mjs';
 
 const target = targetFrom(process.argv[2]);
@@ -17,7 +17,7 @@ async function liveDemos() {
   for (let page = 1; page <= 50; page++) {
     const { items, total, page_size } = await getJson(`${api}/v1/apps?page=${page}`);
     for (const a of items ?? []) {
-      if (isSlug(a.slug) && a.demo_state === 'live' && !a.paused && isDemoUrl(a.demo_url) && (!only || a.slug === only)) out.push(a);
+      if (wantsDemoCheck(a, only)) out.push(a);
     }
     if (!items?.length || page * page_size >= total) break;
   }
