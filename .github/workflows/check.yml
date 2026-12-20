@@ -91,7 +91,9 @@ jobs:
             # npm ci prefers npm-shrinkwrap.json, so the audit must read the same file.
             if [ -L app/npm-shrinkwrap.json ]; then echo refused > out/audit-refused; exit 0; fi
             if [ -f app/npm-shrinkwrap.json ]; then cp app/npm-shrinkwrap.json audit-dir/; fi
-            (cd audit-dir && NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            # Two separate empty files: npm refuses one file loaded as both user and global config.
+            : > "$RUNNER_TEMP/empty-user.npmrc"; : > "$RUNNER_TEMP/empty-global.npmrc"
+            (cd audit-dir && NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/empty-user.npmrc" NPM_CONFIG_GLOBALCONFIG="$RUNNER_TEMP/empty-global.npmrc" \
               npm audit --package-lock-only --json --registry=https://registry.npmjs.org/ \
               --include=prod --include=dev --include=optional --include=peer > ../out/audit.json) || true
           fi
@@ -123,6 +125,10 @@ jobs:
     permissions: {}
     container:
       image: node:22-bookworm
+    # The container's default shell is sh, which has no pipefail.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Our script is copied before App code exists on the runner and runs as a plain file.
       - name: Check out the checks code
