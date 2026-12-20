@@ -1,0 +1,14 @@
+{
+  "name": "app-checks",
+  "private": true,
+  "type": "module",
+  "description": "Automated checks and weekly demo health for Skills IL Apps",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/lib.test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

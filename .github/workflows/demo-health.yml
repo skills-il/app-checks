@@ -1,0 +1,59 @@
+# Weekly Live demo health (FR-009 in the Skills IL monorepo spec).
+#
+# Pinned by the backend: it accepts these reports only from
+# skills-il/app-checks/.github/workflows/demo-health.yml@refs/heads/main, on schedule or
+# workflow_dispatch, with the audience agentskills.co.il/app-demo-health. The run id makes a
+# batch idempotent, so re-running a run changes nothing.
+#
+# Demo pages are untrusted. Each loads in a fresh browser context; nothing they run can reach the
+# job's environment, and the OIDC token is requested only after browsing ends.
+
+name: demo-health
+
+on:
+  schedule:
+    - cron: '0 5 * * 1' # Mondays 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which site to check
+        type: choice
+        options: [prod, dev]
+        default: prod
+      slug:
+        description: Check one App only (optional)
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  demo-health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The weekly run checks both sites; a manual run checks the one picked.
+        target: ${{ github.event_name == 'schedule' && fromJSON('["prod","dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Check demos
+        env:
+          TARGET: ${{ matrix.target }}
+          SLUG: ${{ inputs.slug }}
+        run: node scripts/demo-health.mjs "$TARGET" "$SLUG"

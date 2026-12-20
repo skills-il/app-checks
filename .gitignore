@@ -1,0 +1,7 @@
+node_modules/
+app/
+out/
+artifacts/
+bin/
+source.tar.gz
+gitleaks.tgz

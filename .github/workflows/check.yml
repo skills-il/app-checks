@@ -1,0 +1,166 @@
+# Checks one submitted App version (contracts/app-checks.md in the Skills IL monorepo).
+#
+# The file name and branch are pinned by the backend: it accepts a report only from
+# skills-il/app-checks/.github/workflows/check.yml@refs/heads/main on repository_dispatch.
+# Renaming this file or the default branch stops every report.
+#
+# Trust boundary: `validate` and `build` handle App files and have no permissions and no secrets.
+# `build` runs App code. Only `report` can mint an OIDC token, and it runs our code alone.
+# Event payload values are never put into a run: line with ${{ }}; scripts read them from the
+# event file and validate them first.
+
+name: check
+
+on:
+  repository_dispatch:
+    types: [app-version-check]
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Check out the checks code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Read and check the dispatch
+        id: payload
+        run: |
+          node --input-type=module -e "
+            import { parsePayload } from './trusted/scripts/lib.mjs';
+            import { eventPayload } from './trusted/scripts/io.mjs';
+            import { appendFileSync } from 'node:fs';
+            const p = parsePayload(eventPayload());
+            appendFileSync(process.env.GITHUB_OUTPUT, 'repo_id=' + p.repoId + '\nsha=' + p.sha + '\n');
+          "
+
+      - name: Fetch the App at the pinned commit, by repository ID
+        env:
+          REPO_ID: ${{ steps.payload.outputs.repo_id }}
+          SHA: ${{ steps.payload.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p app out
+          curl -fsSL --max-time 120 --max-filesize 209715200 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -o source.tar.gz "https://api.github.com/repositories/${REPO_ID}/tarball/${SHA}"
+          tar -xzf source.tar.gz -C app --strip-components=1 --no-same-owner --no-same-permissions
+
+      - name: Validator
+        run: |
+          set +e
+          node trusted/tools/app-validator.cjs app --json > out/validator.json
+          echo $? > out/validator.exit
+
+      - name: Secrets (gitleaks)
+        run: |
+          set -euo pipefail
+          V=8.30.1
+          SUM=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -fsSL --max-time 60 -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${V}/gitleaks_${V}_linux_x64.tar.gz"
+          echo "${SUM}  gitleaks.tgz" | sha256sum -c -
+          mkdir -p bin && tar -xzf gitleaks.tgz -C bin gitleaks
+          bin/gitleaks dir app --report-format json --report-path out/gitleaks.json --exit-code 0 --no-banner --redact
+
+      - name: Dependencies (npm audit, from the lockfile, nothing installed)
+        working-directory: app
+        run: |
+          if [ -f package-lock.json ]; then
+            npm audit --package-lock-only --json > ../out/audit.json || true
+          fi
+
+      - name: Summarise
+        run: node trusted/scripts/validate-job.mjs
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: validate
+          path: out/validate-result.json
+          retention-days: 7
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: source
+          path: source.tar.gz
+          retention-days: 1
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {}
+    container:
+      image: node:22-bookworm
+    steps:
+      # Our script is copied before App code exists on the runner and runs as a plain file.
+      - name: Check out the checks code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: source
+
+      - name: Unpack
+        run: |
+          set -euo pipefail
+          mkdir -p app
+          tar -xzf source.tar.gz -C app --strip-components=1 --no-same-owner --no-same-permissions
+
+      - name: Install (no install scripts) and build
+        run: node trusted/scripts/build-job.mjs
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: build
+          path: out/build-result.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  report:
+    needs: [validate, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Check out the checks code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # Missing artifacts are expected when a job failed: the report then says `error` for that check.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: validate
+          path: artifacts/validate
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: build
+          path: artifacts/build
+
+      - name: Report
+        run: node trusted/scripts/report.mjs
