@@ -52,8 +52,9 @@ async function diffRatio(browser, shotPng, approvalDataUrl) {
 
 async function check(browser, app) {
   let shot;
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: false, serviceWorkers: 'block' });
+  let ctx;
   try {
+    ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: false, serviceWorkers: 'block' });
     const page = await ctx.newPage();
     page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const res = await page.goto(app.demo_url, { waitUntil: 'load', timeout: 30000 });
@@ -63,7 +64,7 @@ async function check(browser, app) {
   } catch {
     return 'fail';
   } finally {
-    await ctx.close();
+    await ctx?.close().catch(() => {});
   }
   let ratio;
   try {
@@ -88,10 +89,20 @@ async function check(browser, app) {
 
 const apps = await liveDemos();
 console.log(`${target}: ${apps.length} live demos`);
-const browser = await chromium.launch();
+// One demo that crashes the browser must not end the batch: relaunch it for the next one.
+let browser = null;
 const results = [];
-for (const app of apps.slice(0, 1000)) results.push({ slug: app.slug, status: await check(browser, app) });
-await browser.close();
+for (const app of apps.slice(0, 1000)) {
+  if (!browser?.isConnected()) browser = await chromium.launch();
+  let status;
+  try {
+    status = await check(browser, app);
+  } catch {
+    status = 'fail';
+  }
+  results.push({ slug: app.slug, status });
+}
+await browser?.close().catch(() => {});
 
 for (const r of results) console.log(`${r.slug}: ${r.status}`);
 mkdirSync('out', { recursive: true });

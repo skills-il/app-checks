@@ -66,6 +66,8 @@ jobs:
 
   report:
     needs: browse
+    # Each target reports whatever its own browse leg produced, even when the other leg failed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Only this job can mint the OIDC token. It runs our code and reads the results as data.

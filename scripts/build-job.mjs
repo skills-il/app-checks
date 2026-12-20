@@ -2,7 +2,7 @@
 // secrets, no token and no permissions, and its result can only ever describe the build. The
 // report job reads that result as untrusted data.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chownSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { lifecycleScripts } from './lib.mjs';
 
 mkdirSync('out', { recursive: true });
@@ -12,11 +12,14 @@ const write = (build) => {
 };
 
 // App code sees only what a build needs, never the runner's ACTIONS_* or GITHUB_* values.
-const BUILD_ENV = { PATH: process.env.PATH, HOME: '/tmp/app-home', CI: '1', NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
+const BUILD_ENV = { PATH: process.env.PATH, HOME: '/tmp/app-home', CI: '1', NEXT_TELEMETRY_DISABLED: '1' };
 mkdirSync(BUILD_ENV.HOME, { recursive: true });
+// In the workflow container App code runs as the image's `node` user (uid 1000), never as root.
+const APP_USER = process.getuid?.() === 0 ? { uid: 1000, gid: 1000 } : {};
+if (APP_USER.uid !== undefined) chownSync(BUILD_ENV.HOME, APP_USER.uid, APP_USER.gid);
 
 function run(cmd, args, minutes) {
-  const r = spawnSync(cmd, args, { cwd: 'app', stdio: 'inherit', timeout: minutes * 60_000, env: BUILD_ENV });
+  const r = spawnSync(cmd, args, { cwd: 'app', stdio: 'inherit', timeout: minutes * 60_000, env: BUILD_ENV, ...APP_USER });
   return r.status === 0;
 }
 

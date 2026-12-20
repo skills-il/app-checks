@@ -88,6 +88,9 @@ jobs:
           if [ -f app/package-lock.json ] && [ ! -L app/package-lock.json ] && [ -f app/package.json ] && [ ! -L app/package.json ]; then
             mkdir -p audit-dir
             cp app/package.json app/package-lock.json audit-dir/
+            # npm ci prefers npm-shrinkwrap.json, so the audit must read the same file.
+            if [ -L app/npm-shrinkwrap.json ]; then echo refused > out/audit-refused; exit 0; fi
+            if [ -f app/npm-shrinkwrap.json ]; then cp app/npm-shrinkwrap.json audit-dir/; fi
             (cd audit-dir && NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
               npm audit --package-lock-only --json --registry=https://registry.npmjs.org/ \
               --include=prod --include=dev --include=optional --include=peer > ../out/audit.json) || true
@@ -138,8 +141,13 @@ jobs:
           mkdir -p app
           tar -xzf source.tar.gz -C app --strip-components=1 --no-same-owner --no-same-permissions
 
+      # App code runs as the image's unprivileged `node` user, which can not read this job's
+      # process environment or write anything outside app/ and its own home.
       - name: Install (no install scripts) and build
-        run: node trusted/scripts/build-job.mjs
+        run: |
+          chown -R node:node app
+          node trusted/scripts/build-job.mjs
+          pkill -9 -u node || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

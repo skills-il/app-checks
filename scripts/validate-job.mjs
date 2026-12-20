@@ -13,7 +13,9 @@ const validator = validatorStatus(exitCode, readJsonCapped('out/validator.json')
 const secrets = secretsStatus(readJsonCapped('out/gitleaks.json', 5_000_000));
 
 let dependencies;
-if (existsSync('app/package-lock.json')) {
+if (existsSync('out/audit-refused')) {
+  dependencies = { status: 'error', summary: 'npm-shrinkwrap.json is a symbolic link, so the audit could not read it.', critical: 0, high: 0 };
+} else if (existsSync('app/package-lock.json')) {
   dependencies = auditStatus(readJsonCapped('out/audit.json', 20_000_000));
 } else {
   dependencies = {
