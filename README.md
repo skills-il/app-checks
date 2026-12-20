@@ -14,13 +14,18 @@ after reading these results.
 | `build` | yes | none, in a container | Lists install-time scripts, installs with `--ignore-scripts`, runs `next build` |
 | `report` | no | `id-token: write` | Reads the two results as data, rebuilds them from known fields, posts them to the backend with a GitHub Actions OIDC token |
 
-A result the `build` job writes can describe only the build: the report job never lets it change
+The validate result is accepted only if its hash matches the one the `validate` job published as
+a job output, so the `build` job can not substitute it. gitleaks runs with our config only (the
+App's own config and ignore files are removed), and `npm audit` runs on copies of the two
+manifests in a clean folder, so an App `.npmrc` has no effect. A result the `build` job writes can
+describe only the build: the report job never lets it change
 another check, and anything missing or malformed is reported as `error`, never as a pass. The
 backend then adds its own checks (prompt injection, legal wording, overlap, scorecard).
 
 **`demo-health.yml`**, weekly on Mondays: loads each live demo once at 1440x900, compares it with
 the screenshot approved with the App, and reports `ok`, `diff` (more than 15% of pixels changed)
-or `fail` (did not load). The backend swaps a demo for its screenshot after two failures in a row
+or `fail` (did not load). Pages load in a `browse` job with no permissions; a separate `report`
+job, which never opens a page, posts the results. The backend swaps a demo for its screenshot after two failures in a row
 or one large difference, and tells the right person. Nothing here pauses an App.
 
 ## Which site

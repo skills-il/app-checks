@@ -106,3 +106,22 @@ test('image paths are encoded per segment and cannot climb out', () => {
   assert.ok(isSlug('rent-ledger'));
   assert.equal(isSlug('Rent'), false);
 });
+
+import { cleanDemoResults, hashMatches } from '../scripts/lib.mjs';
+
+test('demo results from the browse job are rebuilt, deduplicated and capped', () => {
+  assert.deepEqual(cleanDemoResults({ results: [
+    { slug: 'a', status: 'ok', extra: 1 }, { slug: 'a', status: 'fail' }, { slug: 'Bad', status: 'ok' },
+    { slug: 'b', status: 'approved' }, { slug: 'c', status: 'diff' },
+  ] }), [{ slug: 'a', status: 'ok' }, { slug: 'c', status: 'diff' }]);
+  assert.equal(cleanDemoResults(null), null);
+  assert.equal(cleanDemoResults({ results: Array.from({ length: 2000 }, (_, i) => ({ slug: `s${i}`, status: 'ok' })) }).length, 1000);
+});
+
+test('the validate result is used only when its hash matches the one the validate job output', () => {
+  const h = 'a'.repeat(64);
+  assert.ok(hashMatches(h, h));
+  assert.equal(hashMatches(h, 'b'.repeat(64)), false);
+  assert.equal(hashMatches('', ''), false);
+  assert.equal(hashMatches(undefined, undefined), false);
+});

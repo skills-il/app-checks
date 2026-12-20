@@ -1,0 +1,4 @@
+# Trusted gitleaks config for check.yml. The scanned App can not supply its own: a
+# .gitleaks.toml or .gitleaksignore in the App is deleted before the scan.
+[extend]
+useDefault = true

@@ -11,8 +11,12 @@ const write = (build) => {
   console.log(`build: ${build.status}`);
 };
 
+// App code sees only what a build needs, never the runner's ACTIONS_* or GITHUB_* values.
+const BUILD_ENV = { PATH: process.env.PATH, HOME: '/tmp/app-home', CI: '1', NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
+mkdirSync(BUILD_ENV.HOME, { recursive: true });
+
 function run(cmd, args, minutes) {
-  const r = spawnSync(cmd, args, { cwd: 'app', stdio: 'inherit', timeout: minutes * 60_000, env: { ...process.env, CI: '1', NEXT_TELEMETRY_DISABLED: '1' } });
+  const r = spawnSync(cmd, args, { cwd: 'app', stdio: 'inherit', timeout: minutes * 60_000, env: BUILD_ENV });
   return r.status === 0;
 }
 

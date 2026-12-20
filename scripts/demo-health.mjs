@@ -1,10 +1,12 @@
 // Weekly Live demo health (FR-009). For every published, not-Paused App whose demo is live: load
 // the demo once in a fresh browser context at 1440x900, compare it with the approval screenshot,
-// and post one batch to the backend. The backend counts failures across weeks and decides; this
-// script only reports what it saw. Usage: node scripts/demo-health.mjs <dev|prod> [slug]
+// and write the results to out/demo-results.json. This job loads untrusted pages, so it has no
+// permissions and mints no token; demo-health-report.mjs posts the results from a separate job.
+// Usage: node scripts/demo-health.mjs <dev|prod> [slug]
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { API_BASE, assetUrl, demoStatus, isDemoUrl, isSlug, targetFrom } from './lib.mjs';
-import { getJson, oidcToken, postJson } from './io.mjs';
+import { getJson } from './io.mjs';
 
 const target = targetFrom(process.argv[2]);
 const only = process.argv[3] && isSlug(process.argv[3]) ? process.argv[3] : null;
@@ -92,12 +94,5 @@ for (const app of apps.slice(0, 1000)) results.push({ slug: app.slug, status: aw
 await browser.close();
 
 for (const r of results) console.log(`${r.slug}: ${r.status}`);
-if (results.length === 0) process.exit(0);
-
-const token = await oidcToken('agentskills.co.il/app-demo-health');
-const { status, text } = await postJson(`${api}/v1/internal/app-demo-health`, token, { results });
-console.log(`posted ${results.length} results to ${target}: HTTP ${status}`);
-if (status < 200 || status >= 300) {
-  console.error(text);
-  process.exit(1);
-}
+mkdirSync('out', { recursive: true });
+writeFileSync('out/demo-results.json', JSON.stringify({ results }));

@@ -5,8 +5,8 @@
 # workflow_dispatch, with the audience agentskills.co.il/app-demo-health. The run id makes a
 # batch idempotent, so re-running a run changes nothing.
 #
-# Demo pages are untrusted. Each loads in a fresh browser context; nothing they run can reach the
-# job's environment, and the OIDC token is requested only after browsing ends.
+# Demo pages are untrusted. They load in the browse job, which has no permissions; only the
+# report job, which never loads a page, can request the OIDC token.
 
 name: demo-health
 
@@ -28,11 +28,11 @@ on:
 permissions: {}
 
 jobs:
-  demo-health:
+  browse:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      id-token: write
+    # Loads untrusted demo pages: no permissions, no token, no secrets.
+    permissions: {}
     strategy:
       fail-fast: false
       matrix:
@@ -57,3 +57,39 @@ jobs:
           TARGET: ${{ matrix.target }}
           SLUG: ${{ inputs.slug }}
         run: node scripts/demo-health.mjs "$TARGET" "$SLUG"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: demo-results-${{ matrix.target }}
+          path: out/demo-results.json
+          retention-days: 7
+
+  report:
+    needs: browse
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Only this job can mint the OIDC token. It runs our code and reads the results as data.
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ github.event_name == 'schedule' && fromJSON('["prod","dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demo-results-${{ matrix.target }}
+          path: artifacts
+
+      - name: Report
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/demo-health-report.mjs "$TARGET"

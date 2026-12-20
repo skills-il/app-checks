@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
+    outputs:
+      result_sha256: ${{ steps.summary.outputs.sha256 }}
     steps:
       - name: Check out the checks code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -71,17 +73,33 @@ jobs:
           curl -fsSL --max-time 60 -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${V}/gitleaks_${V}_linux_x64.tar.gz"
           echo "${SUM}  gitleaks.tgz" | sha256sum -c -
           mkdir -p bin && tar -xzf gitleaks.tgz -C bin gitleaks
-          bin/gitleaks dir app --report-format json --report-path out/gitleaks.json --exit-code 0 --no-banner --redact
+          # The App must not configure its own scan: its config and ignore files are removed first,
+          # and inline gitleaks:allow comments are ignored.
+          find app \( -name .gitleaks.toml -o -name .gitleaksignore \) -delete
+          mkdir -p empty-ignore
+          bin/gitleaks dir app --config trusted/tools/gitleaks.toml --ignore-gitleaks-allow \
+            --gitleaks-ignore-path empty-ignore \
+            --report-format json --report-path out/gitleaks.json --exit-code 0 --no-banner --redact
 
       - name: Dependencies (npm audit, from the lockfile, nothing installed)
-        working-directory: app
         run: |
-          if [ -f package-lock.json ]; then
-            npm audit --package-lock-only --json > ../out/audit.json || true
+          # Audited in a clean folder holding only regular-file copies of the two manifests, so an
+          # .npmrc in the App can not point npm at another registry or drop dependency groups.
+          if [ -f app/package-lock.json ] && [ ! -L app/package-lock.json ] && [ -f app/package.json ] && [ ! -L app/package.json ]; then
+            mkdir -p audit-dir
+            cp app/package.json app/package-lock.json audit-dir/
+            (cd audit-dir && NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+              npm audit --package-lock-only --json --registry=https://registry.npmjs.org/ \
+              --include=prod --include=dev --include=optional --include=peer > ../out/audit.json) || true
           fi
 
+      # The hash travels as a job output, which the build job can not touch, so report can refuse
+      # a validate artifact that was replaced after this job ended.
       - name: Summarise
-        run: node trusted/scripts/validate-job.mjs
+        id: summary
+        run: |
+          node trusted/scripts/validate-job.mjs
+          echo "sha256=$(sha256sum out/validate-result.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -163,4 +181,6 @@ jobs:
           path: artifacts/build
 
       - name: Report
+        env:
+          VALIDATE_SHA256: ${{ needs.validate.outputs.result_sha256 }}
         run: node trusted/scripts/report.mjs

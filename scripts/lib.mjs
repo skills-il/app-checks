@@ -161,3 +161,26 @@ export function assetUrl(target, path) {
   if (typeof path !== 'string' || path.includes('..')) return null;
   return `${ASSETS_BASE[targetFrom(target)]}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
+
+const DEMO_STATUSES = new Set(['ok', 'diff', 'fail']);
+
+/**
+ * Demo results written by the browse job, which loads untrusted pages. Rebuilt from known fields;
+ * duplicate or malformed rows are dropped, never passed on.
+ */
+export function cleanDemoResults(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.results)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const r of raw.results.slice(0, 1000)) {
+    if (!r || !isSlug(r.slug) || !DEMO_STATUSES.has(r.status) || seen.has(r.slug)) continue;
+    seen.add(r.slug);
+    out.push({ slug: r.slug, status: r.status });
+  }
+  return out;
+}
+
+/** True when the bytes read back are exactly what the validate job hashed. */
+export function hashMatches(expectedHex, actualHex) {
+  return typeof expectedHex === 'string' && /^[0-9a-f]{64}$/.test(expectedHex) && expectedHex === actualHex;
+}
