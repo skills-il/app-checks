@@ -22,7 +22,8 @@ describe only the build: the report job never lets it change
 another check, and anything missing or malformed is reported as `error`, never as a pass. The
 backend then adds its own checks (prompt injection, legal wording, overlap, scorecard).
 
-**`demo-health.yml`**, weekly on Mondays: loads each live demo once at 1440x900, compares it with
+**`demo-health.yml`**, weekly on Mondays, for the sites named in the `DEMO_HEALTH_TARGETS` repository
+variable (a JSON list, dev only when unset): loads each live demo once at 1440x900, compares it with
 the screenshot approved with the App, and reports `ok`, `diff` (more than 15% of pixels changed)
 or `fail` (did not load). Pages load in a `browse` job with no permissions; a separate `report`
 job, which never opens a page, posts the results. The backend swaps a demo for its screenshot after two failures in a row
