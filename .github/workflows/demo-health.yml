@@ -36,8 +36,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The weekly run checks both sites; a manual run checks the one picked.
-        target: ${{ github.event_name == 'schedule' && fromJSON('["prod","dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
+        # The weekly run checks the sites in the DEMO_HEALTH_TARGETS repository variable, a JSON list.
+        # Unset means dev only: prod joins when Apps launch there. A manual run checks the one picked.
+        target: ${{ github.event_name == 'schedule' && fromJSON(vars.DEMO_HEALTH_TARGETS || '["dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -76,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ github.event_name == 'schedule' && fromJSON('["prod","dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
+        target: ${{ github.event_name == 'schedule' && fromJSON(vars.DEMO_HEALTH_TARGETS || '["dev"]') || fromJSON(format('["{0}"]', inputs.target)) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
